@@ -1,21 +1,25 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PaymentStatus, SubStatus } from '@prisma/client';
+import {
+  ANALYTICS_TZ,
+  addDays,
+  bogotaDate,
+  startOfBogotaDay,
+} from '../analytics/analytics-range';
 
 @Injectable()
 export class AdminDashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getKpis(tenantId: string) {
+    // "Hoy", "ayer" y "este mes" son días de Colombia, no del servidor (UTC):
+    // si no, a partir de las 7 p. m. en Bogotá las cifras de hoy se reinician.
     const now = new Date();
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-    );
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const startOfYesterday = new Date(startOfToday);
-    startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+    const today = bogotaDate(now);
+    const startOfToday = startOfBogotaDay(today);
+    const startOfYesterday = startOfBogotaDay(addDays(today, -1));
+    const startOfMonth = startOfBogotaDay(`${today.slice(0, 7)}-01`);
 
     const [
       todayOrders,
@@ -66,7 +70,10 @@ export class AdminDashboardService {
         ? Math.round(((todaySales - yesterdaySales) / yesterdaySales) * 100)
         : null;
 
-    const monthName = now.toLocaleDateString('es-CO', { month: 'long' });
+    const monthName = now.toLocaleDateString('es-CO', {
+      month: 'long',
+      timeZone: ANALYTICS_TZ,
+    });
 
     return [
       {
@@ -76,7 +83,8 @@ export class AdminDashboardService {
         delta:
           delta !== null
             ? {
-                value: `${delta > 0 ? '+' : ''}${delta}%`,
+                // Dice contra qué se compara: un "+12%" suelto no se puede leer.
+                value: `${delta > 0 ? '+' : ''}${delta}% vs ayer`,
                 positive: delta >= 0,
               }
             : null,
@@ -195,16 +203,13 @@ export class AdminDashboardService {
 
   async getSales(tenantId: string, days: number) {
     const result: number[] = [];
-    const now = new Date();
+    // Días calendario de Colombia, igual que en getKpis.
+    const today = bogotaDate(new Date());
 
     for (let i = days - 1; i >= 0; i--) {
-      const dayStart = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        now.getDate() - i,
-      );
-      const dayEnd = new Date(dayStart);
-      dayEnd.setDate(dayEnd.getDate() + 1);
+      const day = addDays(today, -i);
+      const dayStart = startOfBogotaDay(day);
+      const dayEnd = startOfBogotaDay(addDays(day, 1));
 
       const agg = await this.prisma.order.aggregate({
         where: {
