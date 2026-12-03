@@ -18,7 +18,10 @@ import { RequireFeature } from '../../common/decorators/require-feature.decorato
 import { CUSTOMER_COOKIE } from '../../common/guards/customer-auth.guard';
 import { CurrentTenant } from '../../common/decorators/current-tenant.decorator';
 import type { CurrentTenantData } from '../../common/decorators/current-tenant.decorator';
-import { TurnstileService } from '../../common/services/turnstile.service';
+import {
+  TurnstileService,
+  turnstileClientIp,
+} from '../../common/services/turnstile.service';
 import { CustomerAuthService } from './customer-auth.service';
 import { RegisterCustomerDto } from './dto/register-customer.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
@@ -59,7 +62,10 @@ export class CustomerAuthController {
     @Body() dto: RegisterCustomerDto,
     @Req() req: Request,
   ) {
-    await this.turnstile.verifyToken(dto.turnstileToken, req.ip);
+    await this.turnstile.verifyToken(
+      dto.turnstileToken,
+      turnstileClientIp(req),
+    );
     return this.customerAuth.register(tenant.id, dto);
   }
 
@@ -91,7 +97,10 @@ export class CustomerAuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.turnstile.verifyToken(dto.turnstileToken, req.ip);
+    await this.turnstile.verifyToken(
+      dto.turnstileToken,
+      turnstileClientIp(req),
+    );
     const result = await this.customerAuth.login(tenant.id, dto);
     this.setSessionCookie(res, result.accessToken);
     return { customer: result.customer };
@@ -109,7 +118,10 @@ export class CustomerAuthController {
     @Body() dto: ForgotPasswordDto,
     @Req() req: Request,
   ) {
-    await this.turnstile.verifyToken(dto.turnstileToken, req.ip);
+    await this.turnstile.verifyToken(
+      dto.turnstileToken,
+      turnstileClientIp(req),
+    );
     return this.customerAuth.forgotPassword(tenant.id, dto);
   }
 

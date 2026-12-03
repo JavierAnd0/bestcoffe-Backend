@@ -13,6 +13,9 @@ const LOGIN_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 min (validez del enlace)
 const SESSION_TTL = '7d'; // duración de la sesión de operador tras el login
 const MFA_PENDING_TTL = '5m'; // tiempo para escribir el código de 2FA tras el enlace
 const IMPERSONATION_TTL = '2h'; // sesión del superadmin dentro de una tienda
+// Una sesión más corta que esto no es de login (es de impersonación, 2 h) y no
+// se renueva. Cubre los tokens de impersonación anteriores a la marca `imp`.
+const MIN_RENEWABLE_LIFETIME_S = 24 * 60 * 60;
 const GENERIC_RESPONSE = {
   message:
     'Si el correo corresponde a un operador, te enviamos un enlace de acceso.',
@@ -251,6 +254,7 @@ export class AuthService {
         email: payload.email,
         type: 'operator',
         mfa: true,
+        imp: true,
       } satisfies JwtPayload,
       { expiresIn: IMPERSONATION_TTL },
     );
@@ -258,6 +262,55 @@ export class AuthService {
       accessToken,
       tenant: { slug: membership.tenant.slug, name: membership.tenant.name },
     };
+  }
+
+  /**
+   * Renueva la sesión de operador por otros SESSION_TTL mientras se siga usando:
+   * el panel la llama (como mucho una vez al día) y así solo se vuelve a pedir
+   * el ingreso tras SESSION_TTL sin entrar. Conserva la marca `mfa`. No renueva
+   * la impersonación (dura 2 h fijas) ni a quien ya no tiene acceso al panel.
+   */
+  async refreshSession(token: string) {
+    let payload: JwtPayload & { iat?: number; exp?: number };
+    try {
+      payload = await this.jwt.verifyAsync(token, {
+        secret: this.config.get<string>('jwt.secret'),
+      });
+    } catch {
+      throw new UnauthorizedException('Token inválido o expirado');
+    }
+    const lifetime = payload.iat && payload.exp ? payload.exp - payload.iat : 0;
+    if (
+      payload.type !== 'operator' ||
+      payload.imp ||
+      lifetime < MIN_RENEWABLE_LIFETIME_S
+    ) {
+      throw new UnauthorizedException('Esta sesión no se puede renovar.');
+    }
+
+    // Quien ya no es operador (lo sacaron de todas sus tiendas) no renueva.
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: {
+        id: true,
+        email: true,
+        _count: { select: { memberships: true } },
+      },
+    });
+    if (
+      !user ||
+      (user._count.memberships === 0 && !this.isPlatformOwner(user.email))
+    ) {
+      throw new UnauthorizedException('Esta sesión no se puede renovar.');
+    }
+
+    const accessToken = await this.signToken({
+      sub: user.id,
+      email: user.email,
+      type: 'operator',
+      ...(payload.mfa === true && { mfa: true }),
+    });
+    return { accessToken };
   }
 
   // Nota: getMe y verifyMagicLink usan signToken; este firma con SESSION_TTL.

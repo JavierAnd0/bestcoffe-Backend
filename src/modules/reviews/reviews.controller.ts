@@ -8,7 +8,10 @@ import { RequireFeature } from '../../common/decorators/require-feature.decorato
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentTenant } from '../../common/decorators/current-tenant.decorator';
 import type { CurrentTenantData } from '../../common/decorators/current-tenant.decorator';
-import { TurnstileService } from '../../common/services/turnstile.service';
+import {
+  TurnstileService,
+  turnstileClientIp,
+} from '../../common/services/turnstile.service';
 import { ReviewsService } from './reviews.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 
@@ -31,7 +34,10 @@ export class ReviewsController {
     @Body() dto: CreateReviewDto,
     @Req() req: Request,
   ) {
-    await this.turnstile.verifyToken(dto.turnstileToken, req.ip);
+    await this.turnstile.verifyToken(
+      dto.turnstileToken,
+      turnstileClientIp(req),
+    );
     return this.reviews.create(tenant.id, dto);
   }
 }
