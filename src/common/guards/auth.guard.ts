@@ -28,6 +28,8 @@ export interface JwtPayload {
   jti?: string;
   /** La sesión se abrió con el código de 2FA (o justo al activarlo). */
   mfa?: boolean;
+  /** Sesión de impersonación (superadmin dentro de una tienda): no se renueva. */
+  imp?: boolean;
 }
 
 /** Respuesta 403 cuando la cuenta de la plataforma no pasó por el 2FA. */

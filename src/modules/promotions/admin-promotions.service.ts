@@ -34,6 +34,7 @@ export class AdminPromotionsService {
 
   async create(tenantId: string, dto: CreateDiscountCodeDto) {
     this.assertValue(dto.type, dto.value);
+    this.assertNotExpired(dto.endsAt);
     this.assertWindow(dto.startsAt, dto.endsAt);
     await this.assertCodeFree(tenantId, dto.code);
 
@@ -74,6 +75,9 @@ export class AdminPromotionsService {
           ? new Date(dto.endsAt)
           : null
         : existing.endsAt;
+    // Solo se valida un vencimiento nuevo: activar o editar un cupón ya
+    // vencido no debe fallar por una fecha que el operador no tocó.
+    if (dto.endsAt) this.assertNotExpired(dto.endsAt);
     this.assertWindow(startsAt, endsAt);
 
     if (dto.code && dto.code !== existing.code) {
@@ -116,6 +120,13 @@ export class AdminPromotionsService {
       throw new BadRequestException(
         'Un descuento PERCENTAGE debe estar entre 1 y 100',
       );
+    }
+  }
+
+  /** Un cupón no se crea (ni se reprograma) con un vencimiento que ya pasó. */
+  private assertNotExpired(endsAt?: Date | string | null) {
+    if (endsAt && new Date(endsAt).getTime() <= Date.now()) {
+      throw new BadRequestException('La fecha de vencimiento ya pasó');
     }
   }
 

@@ -1,5 +1,22 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Request } from 'express';
+import { verifyClientIp } from '../crypto/client-ip-signature';
+
+/** Mensaje para el cliente cuando no se pudo comprobar que es una persona. */
+const NOT_VERIFIED =
+  'No pudimos verificar que eres una persona. Vuelve a intentarlo.';
+
+/**
+ * IP del visitante para Cloudflare. Los formularios de la tienda llegan desde
+ * el servidor de Next, así que `req.ip` es la de ese servidor: se usa la IP
+ * firmada que reenvía el front y, sin firma válida, la de la conexión.
+ */
+export function turnstileClientIp(req: Request): string | undefined {
+  const v = verifyClientIp(process.env.REVALIDATE_SECRET ?? '', req.headers);
+  if (v.valid) return v.ip || undefined;
+  return req.ip || undefined;
+}
 
 @Injectable()
 export class TurnstileService {
@@ -8,6 +25,13 @@ export class TurnstileService {
 
   constructor(private readonly config: ConfigService) {
     this.secretKey = this.config.get<string>('turnstile.secretKey') ?? '';
+    // Sin clave la verificación se omite: válido en desarrollo, nunca en
+    // producción. Se deja constancia en los logs en cada arranque.
+    if (!this.secretKey && process.env.NODE_ENV === 'production') {
+      this.logger.error(
+        'TURNSTILE_SECRET_KEY no está configurada: login, registro, recuperar contraseña y reseñas no tienen captcha.',
+      );
+    }
   }
 
   /**
@@ -25,9 +49,7 @@ export class TurnstileService {
     }
 
     if (!token || !token.trim()) {
-      throw new BadRequestException(
-        'Falta el token de verificación de Cloudflare Turnstile',
-      );
+      throw new BadRequestException(NOT_VERIFIED);
     }
 
     try {
@@ -65,9 +87,7 @@ export class TurnstileService {
         this.logger.warn(
           `Validación Turnstile fallida: ${data['error-codes']?.join(', ') ?? 'código desconocido'}`,
         );
-        throw new BadRequestException(
-          'La verificación de seguridad de Cloudflare ha fallado',
-        );
+        throw new BadRequestException(NOT_VERIFIED);
       }
 
       return true;

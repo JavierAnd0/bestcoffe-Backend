@@ -16,7 +16,10 @@ import { AuthGuard } from '../../common/guards/auth.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { CurrentUserData } from '../../common/decorators/current-user.decorator';
-import { TurnstileService } from '../../common/services/turnstile.service';
+import {
+  TurnstileService,
+  turnstileClientIp,
+} from '../../common/services/turnstile.service';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { VerifyLoginDto } from './dto/verify-login.dto';
@@ -43,7 +46,10 @@ export class AuthController {
     @Req() req: Request,
     @Headers('x-tenant-slug') tenantSlug?: string,
   ) {
-    await this.turnstile.verifyToken(dto.turnstileToken, req.ip);
+    await this.turnstile.verifyToken(
+      dto.turnstileToken,
+      turnstileClientIp(req),
+    );
     return this.auth.requestMagicLink(dto.email, tenantSlug);
   }
 
@@ -69,6 +75,20 @@ export class AuthController {
     @Headers('x-tenant-slug') tenantSlug?: string,
   ) {
     return this.auth.getMe(user, tenantSlug);
+  }
+
+  /**
+   * Renueva la sesión de operador (otros 7 días desde ahora). El panel la llama
+   * mientras se usa, así que solo se vuelve a pedir el ingreso tras 7 días sin
+   * entrar. La impersonación no se renueva.
+   */
+  @Post('refresh')
+  @UseGuards(AuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  refresh(@Headers('authorization') authorization: string) {
+    return this.auth.refreshSession(authorization.slice('Bearer '.length));
   }
 
   /** Paso 3, solo con 2FA activo: código de la app (o de respaldo) → sesión. */
